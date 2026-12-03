@@ -171,9 +171,9 @@ IPC execution host.
 `bun run test:omp` builds the package and checks a temporary native OMP session
 without model inference. The development verification baseline is OMP 19.4.1;
 CI selects it from the exact `package.json` pins and checks the installed packages
-with `bun scripts/omp-version.mjs`. Native Linux/Windows checks and the clean
-package consumer cover normal and forced operation recovery. CI does not run a
-separate check at the minimum supported peer version.
+with `bun scripts/omp-version.mjs`. The Ubuntu runtime and clean package consumer
+checks cover normal and forced operation recovery. CI does not cover Windows
+or run a separate check at the minimum supported peer version.
 
 GitHub Actions publishes releases to npm using OIDC and the committed
 `publishConfig.tag`; routine releases do not require an npm login.

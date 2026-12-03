@@ -54,7 +54,7 @@ Use the existing commands in `package.json` and the workflows, not a second test
 | Development iteration | Focused regression and related checks |
 | Documentation or metadata | `bun run check`, relevant loader/catalog checks and link review; build/package inspection when shipped resources change |
 | Runtime or packaging | Full check plus affected OMP/otunnel integration and isolated package consumer |
-| Authorized release | Existing Linux/Windows/runtime/package workflow and exact artifact verification from publishing.md |
+| Authorized release | Ubuntu source, runtime, and clean package verification plus exact artifact verification from publishing.md; Windows is not covered by CI |
 
 Run `bun ci` before final checks. Do not repeatedly run the full release matrix for wording changes. A skipped platform, binary or UI check is `not_run`, not PASS. Preserve failures and distinguish implementation, local verification, CI, publication and live validation in reports.
 

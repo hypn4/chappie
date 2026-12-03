@@ -180,32 +180,36 @@ test("CI covers normal and forced-yield native and installed-package checks", as
 			"utf8",
 		),
 	);
-	for (const name of ["source", "runtime"]) {
-		const steps = workflow.jobs[name].steps;
-		assert.ok(
-			steps.some(
-				(step) =>
-					step.run === "bun run test:omp" &&
-					step.env?.CHAPPIE_VERIFY_CALL_WAIT_MS === undefined,
-			),
-		);
-		const forced = steps.find(
-			(step) => step.env?.CHAPPIE_VERIFY_CALL_WAIT_MS === "1",
-		);
-		assert.ok(forced, `${name} must exercise automatic operation recovery`);
-		assert.equal(
-			forced.run,
-			"bun run test:omp",
-			"Use the package script so native OMP resolves from node_modules/.bin",
-		);
-		if (name === "source")
-			assert.equal(forced.if, "matrix.os == 'windows-latest'");
-	}
+	const runtime = workflow.jobs.runtime;
+	assert.equal(runtime.if, undefined);
+	const normal = runtime.steps.find(
+		(step) =>
+			step.run === "bun run test:omp" &&
+			step.env?.CHAPPIE_VERIFY_CALL_WAIT_MS === undefined,
+	);
+	assert.ok(normal, "Runtime must exercise native OMP with the default wait");
+	assert.equal(normal.if, undefined);
+	const forced = runtime.steps.find(
+		(step) => step.env?.CHAPPIE_VERIFY_CALL_WAIT_MS === "1",
+	);
+	assert.ok(forced, "Runtime must exercise automatic operation recovery");
+	assert.equal(
+		forced.run,
+		"bun run test:omp",
+		"Use the package script so native OMP resolves from node_modules/.bin",
+	);
+	assert.equal(forced.if, undefined);
 	const consumer = workflow.jobs.package.steps.find(
 		(step) => step.env?.OMP_VERSION !== undefined,
 	);
+	assert.ok(consumer, "Package must exercise the clean OMP consumer");
+	assert.equal(consumer.if, undefined);
 	assert.match(
 		consumer.run,
-		/CHAPPIE_VERIFY_CALL_WAIT_MS=1 bun scripts\/verify-package\.mjs/,
+		/^bun scripts\/verify-package\.mjs package\.tgz --installed "\$consumer" --omp$/m,
+	);
+	assert.match(
+		consumer.run,
+		/^CHAPPIE_VERIFY_CALL_WAIT_MS=1 bun scripts\/verify-package\.mjs package\.tgz --installed "\$consumer" --omp$/m,
 	);
 });

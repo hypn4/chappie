@@ -46,14 +46,13 @@ jobs.
 
 ## Verification pipeline
 
-`check.yml` keeps only distinct verification paths:
+`check.yml` runs source, runtime, and package verification on Ubuntu. Windows
+is not covered by CI.
 
-1. Run `bun ci` and source checks on Linux and Windows. Windows also runs
-   current native OMP integration in normal and forced-yield mode to cover
-   platform-specific process and path behavior.
-2. On Linux, run `bun audit --audit-level=high`, verify the manifest-selected
+1. Run `bun ci` and source checks.
+2. Run `bun audit --audit-level=high`, verify the manifest-selected
    OMP runtime in both modes, and exercise the real otunnel 0.2.0 release binary.
-3. Build one tarball on Linux, verify its contents and SHA-512 integrity, then
+3. Build one tarball, verify its contents and SHA-512 integrity, then
    install those same bytes once in a clean Bun consumer with the same selected
    OMP runtime. Verify both normal and forced-yield execution without repacking.
 4. Upload that verified tarball as `npm-package` for the release workflow.
@@ -120,7 +119,7 @@ Do not add a bypass-2FA token or automate browser/account approvals.
 Commit the new version and intended `publishConfig.tag` to `main`, then push
 its exact `v<version>` tag. No manual draft publication is required:
 
-1. `release.yml` reuses the Linux/Windows/runtime/package verification pipeline
+1. `release.yml` reuses the Ubuntu source, runtime, and package verification pipeline
    and creates a draft GitHub Release containing the tested tarball.
 2. Its successful tag-push completion triggers `publish.yml` through
    `workflow_run`. Failed, cancelled, fork and manually dispatched verification
