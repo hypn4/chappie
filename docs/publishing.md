@@ -39,10 +39,11 @@ The tested OMP baseline is 19.4.1, selected by the three exact development pins
 in `package.json` and installed through `bun.lock`. `bun scripts/omp-version.mjs`
 checks that the pins agree, satisfy the peer ranges and match the installed
 packages. It prints the version and exposes it as `version` when `GITHUB_OUTPUT`
-is set. Runtime CI uses the checkout's local OMP; the clean consumer installs the
-same exact version and verifies its installed CLI before running it. The OMP
-peer ranges are `^18.4.8` and `^19.4.1`; CI does not run separate minimum-version
-jobs.
+is set. Both runtime CI and the clean consumer run the selected package's
+declared OMP CLI with Bun, without looking for `omp` on `PATH`. For local
+verification with another OMP checkout, set `OMP_ENTRY` to its CLI JavaScript
+file. The OMP peer ranges are `^18.4.8` and `^19.4.1`; CI does not run separate
+minimum-version jobs.
 
 ## Verification pipeline
 

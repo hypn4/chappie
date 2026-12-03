@@ -1,21 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
-function quoteWindowsArg(value) {
-	if (/["%\r\n]/.test(value))
-		throw new Error("Unsafe Windows launcher argument");
-	return `"${value}"`;
-}
-
-export function createOmpProcessHarness({
-	work,
-	env,
-	baseArgs,
-	ompEntry = process.env.OMP_ENTRY,
-	ompBinary = process.env.OMP_BINARY || "omp",
-}) {
-	const command = ompEntry ? process.execPath : ompBinary;
-	const commandArgs = ompEntry ? [ompEntry] : [];
+export function createOmpProcessHarness({ work, env, baseArgs, ompEntry }) {
 	let child;
 	let logs = "";
 	let processError;
@@ -24,31 +10,11 @@ export function createOmpProcessHarness({
 		if (child && child.exitCode === null)
 			throw new Error("OMP process is already running");
 		processError = undefined;
-		const args = [...baseArgs, ...extraArgs];
-		if (process.platform === "win32" && !ompEntry) {
-			child = spawn(
-				process.env.ComSpec || "cmd.exe",
-				[
-					"/d",
-					"/s",
-					"/v:off",
-					"/c",
-					`"${[command, ...commandArgs, ...args].map(quoteWindowsArg).join(" ")}"`,
-				],
-				{
-					cwd: work,
-					env,
-					windowsVerbatimArguments: true,
-					stdio: ["pipe", "pipe", "pipe"],
-				},
-			);
-		} else {
-			child = spawn(command, [...commandArgs, ...args], {
-				cwd: work,
-				env,
-				stdio: ["pipe", "pipe", "pipe"],
-			});
-		}
+		child = spawn(process.execPath, [ompEntry, ...baseArgs, ...extraArgs], {
+			cwd: work,
+			env,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
 		child.on("error", (error) => {
 			processError = error;
 		});

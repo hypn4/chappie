@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
 	copyFile,
 	mkdir,
@@ -12,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { YAML } from "bun";
+import { createOmpProcessHarness } from "../scripts/omp-process-harness.mjs";
+import { readOmpVerificationEntry } from "../scripts/omp-version.mjs";
 
 const packages = [
 	"@oh-my-pi/pi-ai",
@@ -173,6 +176,44 @@ test("the selector refuses a stale installed package instead of reporting the ma
 	assert.equal(result.stdout, "");
 });
 
+test("the declared OMP entry receives literal arguments even with spaces and shell characters", async (t) => {
+	const root = await fixture(t);
+	const packageRoot = join(root, "node_modules", "@oh-my-pi/pi-coding-agent");
+	const bin = "dist/local OMP % probe.js";
+	await mkdir(join(packageRoot, "dist"));
+	await writeFile(
+		join(packageRoot, "package.json"),
+		JSON.stringify({
+			name: "@oh-my-pi/pi-coding-agent",
+			version: "18.7.2",
+			bin: { omp: bin },
+		}),
+	);
+	await writeFile(
+		join(packageRoot, bin),
+		"console.log(JSON.stringify(process.argv.slice(2)));",
+	);
+	const omp = createOmpProcessHarness({
+		work: root,
+		env: process.env,
+		baseArgs: ["rpc", "--model", 'special % "quoted" & value'],
+		ompEntry: await readOmpVerificationEntry(root, "18.7.2"),
+	});
+	t.after(() => omp.stop());
+	const [status] = await once(
+		omp.launch(["--resume", "id with spaces"]),
+		"close",
+	);
+	assert.equal(status, 0, omp.logs);
+	assert.deepEqual(JSON.parse(omp.logs), [
+		"rpc",
+		"--model",
+		'special % "quoted" & value',
+		"--resume",
+		"id with spaces",
+	]);
+});
+
 test("CI covers normal and forced-yield native and installed-package checks", async () => {
 	const workflow = YAML.parse(
 		await readFile(
@@ -196,7 +237,7 @@ test("CI covers normal and forced-yield native and installed-package checks", as
 	assert.equal(
 		forced.run,
 		"bun run test:omp",
-		"Use the package script so native OMP resolves from node_modules/.bin",
+		"Use the package script to verify the pinned checkout OMP runtime",
 	);
 	assert.equal(forced.if, undefined);
 	const consumer = workflow.jobs.package.steps.find(

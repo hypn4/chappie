@@ -16,7 +16,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { readOmpVerificationVersion } from "./omp-version.mjs";
+import {
+	readOmpVerificationEntry,
+	readOmpVerificationVersion,
+} from "./omp-version.mjs";
 import { releaseMetadata } from "./release-metadata.mjs";
 
 const checkout = fileURLToPath(new URL("../", import.meta.url));
@@ -222,22 +225,10 @@ async function main() {
 		const consumer = resolve(values.installed);
 		const installed = await verifyInstalled(consumer, pkg);
 		if (values.omp) {
-			const ompRoot = join(consumer, "node_modules/@oh-my-pi/pi-coding-agent");
-			const ompPackage = JSON.parse(
-				await readFile(join(ompRoot, "package.json"), "utf8"),
-			);
-			assert.equal(
-				ompPackage.version,
+			const ompEntry = await readOmpVerificationEntry(
+				consumer,
 				await readOmpVerificationVersion(checkout),
-				"Installed consumer OMP version does not match the verification baseline",
 			);
-			assert.equal(
-				typeof ompPackage.bin?.omp,
-				"string",
-				"Installed OMP package exposes no omp executable",
-			);
-			const ompEntry = join(ompRoot, ompPackage.bin.omp);
-			await access(ompEntry);
 			const result = run(
 				process.execPath,
 				[join(checkout, "scripts/verify-omp.mjs")],

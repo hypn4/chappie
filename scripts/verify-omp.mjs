@@ -10,7 +10,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -20,9 +20,19 @@ import { toolResultsContent } from "../src/delivery.ts";
 import { resolveChappieStorage } from "../src/storage.ts";
 import { toolResult } from "../src/tools.ts";
 import { createOmpProcessHarness } from "./omp-process-harness.mjs";
+import {
+	readOmpVerificationEntry,
+	readOmpVerificationVersion,
+} from "./omp-version.mjs";
 
 // These are synthetic tool requests, not a second model/agent doing inference.
 const checkout = fileURLToPath(new URL("../", import.meta.url));
+const ompEntry = process.env.OMP_ENTRY
+	? resolve(process.env.OMP_ENTRY)
+	: await readOmpVerificationEntry(
+			checkout,
+			await readOmpVerificationVersion(checkout),
+		);
 const soakIterations = Number(process.env.CHAPPIE_VERIFY_SOAK_ITERATIONS ?? 0);
 const handoffOnly = process.env.CHAPPIE_VERIFY_HANDOFF_ONLY === "1";
 assert.ok(
@@ -357,6 +367,7 @@ const omp = createOmpProcessHarness({
 	work,
 	env,
 	baseArgs: commonArgs,
+	ompEntry,
 });
 
 // Drive only the isolated OMP process; match complete RPC responses by ID.

@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
-import { appendFile, readFile } from "node:fs/promises";
+import { access, appendFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const packages = [
-	"@oh-my-pi/pi-ai",
-	"@oh-my-pi/pi-coding-agent",
-	"@oh-my-pi/pi-utils",
-];
+const codingAgent = "@oh-my-pi/pi-coding-agent";
+const packages = ["@oh-my-pi/pi-ai", codingAgent, "@oh-my-pi/pi-utils"];
 
 /** Select the tested baseline, not the supported peer floor or a global CLI. */
 export async function readOmpVerificationVersion(root) {
 	const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-	const version = pkg.devDependencies?.["@oh-my-pi/pi-coding-agent"];
+	const version = pkg.devDependencies?.[codingAgent];
 	assert.ok(
 		typeof version === "string" &&
 			/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version),
@@ -44,6 +41,26 @@ export async function readOmpVerificationVersion(root) {
 		);
 	}
 	return version;
+}
+
+export async function readOmpVerificationEntry(root, version) {
+	const packageRoot = join(root, "node_modules", codingAgent);
+	const pkg = JSON.parse(
+		await readFile(join(packageRoot, "package.json"), "utf8"),
+	);
+	assert.equal(
+		pkg.version,
+		version,
+		"Installed OMP version does not match the verification baseline",
+	);
+	assert.equal(
+		typeof pkg.bin?.omp,
+		"string",
+		"Installed OMP package exposes no omp executable",
+	);
+	const entry = join(packageRoot, pkg.bin.omp);
+	await access(entry);
+	return entry;
 }
 
 if (
