@@ -14,28 +14,35 @@ channel before publishing instead of moving tags afterward.
 
 ## Bun toolchain
 
-The repository pins Bun in `.bun-version`, declares the same version in
-`packageManager`, and commits the text `bun.lock`. Use `bun ci` for
-reproducible CI installs; it fails when `package.json` and the lockfile differ.
+Development and CI pin Bun 1.4.5 in `.bun-version` and `packageManager`;
+published consumers need Bun 1.4.4 or newer. Use `bun ci` with the committed
+text `bun.lock` for reproducible installs; it fails when the manifest and
+lockfile differ.
 `bunfig.toml` uses Bun Shell for cross-platform package scripts and applies a
 three-day minimum-release-age policy to routine dependency resolution.
-Maintained direct dependencies are exact-pinned. A deliberate same-day release
-train update can bypass the age filter only for that lockfile refresh, for
-example `bun update '@oh-my-pi/*' --minimum-release-age=0`; review the lock
-diff, run `bun audit` and the full suite, and commit the resulting
-`bun.lock`. CI always uses the frozen lockfile.
+Maintained direct dependencies are exact-pinned. To adopt an OMP release train
+before it reaches the age floor, stage the updated manifest, existing lockfile,
+and unchanged `bunfig.toml` in a temporary directory. Refresh the lockfile with
+`bun install --lockfile-only --ignore-scripts --minimum-release-age-excludes="$omp_packages"`,
+where `omp_packages` is the comma-separated list of exact package names in that
+OMP release train. Keep the age floor for every other package; do not use
+`--minimum-release-age=0`. Review the lock diff and check the publication age of
+newly resolved non-OMP versions before bringing the lockfile back. Then run
+ordinary `bun ci`, `bun audit`, and the full suite before committing the lockfile.
+CI always uses the frozen lockfile.
 
-Bun's default-secure lifecycle policy is retained. Only dependencies whose
-installation scripts are required by this dependency graph are listed in
-`trustedDependencies`.
+No dependency in the current lockfile needs an install script. The empty
+`trustedDependencies` list keeps dependency lifecycle scripts disabled
+without falling back to Bun's built-in allowlist.
 
-The tested OMP baseline is 18.5.0, selected by the three exact development pins
+The tested OMP baseline is 19.4.1, selected by the three exact development pins
 in `package.json` and installed through `bun.lock`. `bun scripts/omp-version.mjs`
-checks that all three pins and installed packages agree, prints that version,
-and exposes it as `version` when `GITHUB_OUTPUT` is set. Runtime CI and the clean
-consumer use this selector rather than a second version literal or a global
-`omp`. The supported peer minimum remains `^18.4.8`; updating the verification
-baseline does not raise it or add a separate minimum-version test job.
+checks that the pins agree, satisfy the peer ranges and match the installed
+packages. It prints the version and exposes it as `version` when `GITHUB_OUTPUT`
+is set. Runtime CI uses the checkout's local OMP; the clean consumer installs the
+same exact version and verifies its installed CLI before running it. The OMP
+peer ranges are `^18.4.8` and `^19.4.1`; CI does not run separate minimum-version
+jobs.
 
 ## Verification pipeline
 
@@ -68,8 +75,7 @@ bun run build
 bun pm pack --ignore-scripts --filename package.tgz
 bun scripts/verify-package.mjs package.tgz --prepare /path/to/empty-consumer
 cd /path/to/empty-consumer
-bun add --ignore-scripts /path/to/chappie/package.tgz
-bun add --ignore-scripts "@oh-my-pi/pi-coding-agent@$omp_version"
+bun add --ignore-scripts --exact /path/to/chappie/package.tgz "@oh-my-pi/pi-coding-agent@$omp_version"
 cd /path/to/chappie
 bun scripts/verify-package.mjs package.tgz --installed /path/to/empty-consumer --omp
 CHAPPIE_VERIFY_CALL_WAIT_MS=1 bun scripts/verify-package.mjs package.tgz --installed /path/to/empty-consumer --omp

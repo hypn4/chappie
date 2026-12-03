@@ -9,10 +9,11 @@ The original MIT license and attribution are retained.
 
 ## Setup
 
-The broker requires Bun 1.4.2 or newer. The repository, standalone broker,
+The broker requires Bun 1.4.4 or newer. The repository, standalone broker,
 build, tests, package installation, and CI all use Bun.
 
-Use OMP 18.4.8 or newer within the supported 18.x release line. Install the extension:
+Use OMP 18.4.8 or later in the 18.x line, or 19.4.1 or later in the 19.x line.
+Install the extension:
 
 ```sh
 omp plugin install @hypn4/chappie
@@ -168,11 +169,11 @@ IPC execution host.
 
 `bun run check` runs formatting, type checks, and the Bun test suite.
 `bun run test:omp` builds the package and checks a temporary native OMP session
-without model inference. The development verification baseline is OMP 18.5.0;
+without model inference. The development verification baseline is OMP 19.4.1;
 CI selects it from the exact `package.json` pins and checks the installed packages
 with `bun scripts/omp-version.mjs`. Native Linux/Windows checks and the clean
-package consumer cover normal and forced operation recovery. The supported
-peer minimum remains 18.4.8 within 18.x; no separate minimum-version job runs.
+package consumer cover normal and forced operation recovery. CI does not run a
+separate check at the minimum supported peer version.
 
 GitHub Actions publishes releases to npm using OIDC and the committed
 `publishConfig.tag`; routine releases do not require an npm login.

@@ -199,6 +199,29 @@ test("auxiliary requests cannot claim an owner even while its slot is empty", as
 	assert.equal((await result(a.config, a.options())).stopReason, "stop");
 });
 
+test("a marked handoff with the session hook cannot claim an idle primary", async () => {
+	const a = owner("A");
+	const b = owner("B");
+	const context = { messages: [createOmpPrimaryContextMessage("A")] };
+	// The transport prefix is the provider ID, not persistent owner A.
+	const rotated = { ...a.options(), sessionId: "fresh-A" };
+	const side = await result(
+		b.config,
+		{ ...rotated, sessionId: "fresh-A:side:000074aa27b12345" },
+		context,
+	);
+	assert.equal(side.stopReason, "error");
+	assert.deepEqual(side.content, []);
+	assert.deepEqual(a.observedProviders, []);
+	assert.deepEqual(a.starts, []);
+
+	const primary = await result(b.config, rotated, context);
+	assert.equal(primary.stopReason, "stop");
+	assert.deepEqual(primary.content, [{ type: "text", text: "A" }]);
+	assert.deepEqual(a.starts, ["A"]);
+	assert.deepEqual(b.starts, []);
+});
+
 test("shutdown of the last registration leaves a surviving owner routable", async () => {
 	const a = owner("A");
 	const b = owner("B");
@@ -294,7 +317,7 @@ test("stale or cancelled compaction routes never start a generation owner", asyn
 	}
 });
 
-test("an auxiliary error cannot replace an open primary request", async () => {
+test("a marked handoff cannot replace or cancel an open primary request", async () => {
 	const entered = Promise.withResolvers<void>();
 	let primary: ProviderOutput | undefined;
 	const a = owner("A", async (output) => {
@@ -309,13 +332,28 @@ test("an auxiliary error cannot replace an open primary request", async () => {
 	const pending = result(a.config, a.options());
 	try {
 		await entered.promise;
-		assert.equal(
-			(await result(a.config, { sessionId: "label", onPayload: a.onPayload }))
-				.stopReason,
-			"error",
+		const controller = new AbortController();
+		const side = await result(
+			a.config,
+			{
+				...a.options(),
+				sessionId: "A:side:000074aa27b12345",
+				signal: controller.signal,
+			},
+			{ messages: [createOmpPrimaryContextMessage("A")] },
 		);
-		assert.equal(primary?.closed, false);
+		assert.equal(side.stopReason, "error");
+		assert.deepEqual(side.content, []);
+		controller.abort();
+		assert.ok(primary);
+		assert.equal(primary.closed, false);
+		assert.deepEqual(a.observedProviders, ["chappie"]);
 		assert.deepEqual(a.starts, ["A"]);
+		primary.text("native continuation");
+		primary.done();
+		assert.deepEqual((await pending).content, [
+			{ type: "text", text: "native continuation" },
+		]);
 	} finally {
 		primary?.done();
 		await pending;
@@ -473,6 +511,7 @@ test("provider identity rotation keeps native execution on the persistent owner"
 		"fresh-A",
 		"clear-A",
 		"fresh-again-A",
+		"fresh-A:side:legacy",
 	]) {
 		const options = { ...a.options(), sessionId: providerSessionId };
 		const reply = await result(b.config, options, {
@@ -485,11 +524,11 @@ test("provider identity rotation keeps native execution on the persistent owner"
 		);
 		assert.equal(options.sessionId, providerSessionId);
 	}
-	assert.deepEqual(a.starts, ["A", "A", "A", "A"]);
+	assert.deepEqual(a.starts, ["A", "A", "A", "A", "A"]);
 	assert.deepEqual(b.starts, []);
 });
 
-test("provider identity rotation keeps compaction on the owning session hook", async () => {
+test("recognized compaction takes precedence over the side transport namespace", async () => {
 	const generations: Array<[string, string]> = [];
 	const a = owner("A", undefined, async (output, kind, sessionId) => {
 		generations.push([kind, sessionId]);
@@ -501,12 +540,12 @@ test("provider identity rotation keeps compaction on the owning session hook", a
 		b.config,
 		{
 			...a.options(),
-			sessionId: "fresh-A",
+			sessionId: "fresh-A:side:000074aa27b12345",
 			codexCompaction: {} as NonNullable<
 				SimpleStreamOptions["codexCompaction"]
 			>,
 		},
-		{ messages: [{ role: "user", content: "compact", timestamp: 1 }] },
+		{ messages: [createOmpPrimaryContextMessage("A")] },
 	);
 	assert.equal(
 		reply.stopReason,

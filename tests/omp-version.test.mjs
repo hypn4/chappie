@@ -31,7 +31,7 @@ async function fixture(t, version = "18.7.2") {
 				packages.map((name) => [name, version]),
 			),
 			peerDependencies: Object.fromEntries(
-				packages.map((name) => [name, "^18.4.8"]),
+				packages.map((name) => [name, "^18.4.8 || ^19.4.1"]),
 			),
 		}),
 	);
@@ -77,21 +77,24 @@ test("CI selects the same manifest-owned OMP baseline before runtime and consume
 	);
 	assert.ok(consumer, "The clean consumer must use the resolved OMP version");
 	assert.equal(consumer.env.OMP_VERSION, `\${{ steps.omp.outputs.version }}`);
-	assert.match(consumer.run, /@oh-my-pi\/pi-coding-agent@\$OMP_VERSION/);
+	assert.match(
+		consumer.run,
+		/bun add [^\n]*--exact[^\n]*package\.tgz[^\n]*@oh-my-pi\/pi-coding-agent@\$OMP_VERSION/,
+	);
 	assert.doesNotMatch(consumer.run, /@oh-my-pi\/pi-coding-agent@\d/);
 });
 
 test("the selector reads a changed exact baseline independently of cwd and the peer minimum", async (t) => {
-	const root = await fixture(t);
+	const root = await fixture(t, "19.4.9");
 	await copyFile(script, join(root, "scripts/omp-version.mjs"));
 	const output = join(root, "github-output");
 	await writeFile(output, "existing=value\n");
 	const result = run(root, { GITHUB_OUTPUT: output });
 	assert.equal(result.status, 0, result.stderr);
-	assert.equal(result.stdout, "18.7.2\n");
+	assert.equal(result.stdout, "19.4.9\n");
 	assert.equal(
 		await readFile(output, "utf8"),
-		"existing=value\nversion=18.7.2\n",
+		"existing=value\nversion=19.4.9\n",
 	);
 });
 
@@ -103,19 +106,46 @@ test("the selector works without GitHub-specific environment", async (t) => {
 	assert.equal(result.stdout, "18.6.0\n");
 });
 
-for (const invalid of ["^18.5.0", "latest", "18.5.0\nother=value", "18.05.0"]) {
-	test(`the selector rejects a non-exact baseline ${JSON.stringify(invalid)} without publishing output`, async (t) => {
+for (const invalid of [
+	"^19.4.1",
+	"latest",
+	"19.4.1\nother=value",
+	"19.4.1\n",
+	"19.04.1",
+	"19.4.1-rc.1",
+	"19.4.1+build",
+	"18.4.7",
+	"19.4.0",
+	"20.0.0",
+]) {
+	test(`the selector rejects an invalid or unsupported baseline ${JSON.stringify(invalid)} without publishing output`, async (t) => {
 		const root = await fixture(t, invalid);
 		await copyFile(script, join(root, "scripts/omp-version.mjs"));
 		const output = join(root, "github-output");
 		await writeFile(output, "existing=value\n");
 		const result = run(root, { GITHUB_OUTPUT: output });
 		assert.notEqual(result.status, 0);
-		assert.match(result.stderr, /exact stable OMP version/);
+		assert.match(
+			result.stderr,
+			/exact stable OMP version|supported peer range/,
+		);
 		assert.equal(result.stdout, "");
 		assert.equal(await readFile(output, "utf8"), "existing=value\n");
 	});
 }
+
+test("the selector rejects a baseline outside any SDK package's peer range", async (t) => {
+	const root = await fixture(t, "19.4.9");
+	await copyFile(script, join(root, "scripts/omp-version.mjs"));
+	const path = join(root, "package.json");
+	const manifest = JSON.parse(await readFile(path, "utf8"));
+	manifest.peerDependencies["@oh-my-pi/pi-utils"] = "^18.4.8";
+	await writeFile(path, JSON.stringify(manifest));
+	const result = run(root);
+	assert.notEqual(result.status, 0);
+	assert.match(result.stderr, /pi-utils.*supported peer range/);
+	assert.equal(result.stdout, "");
+});
 
 test("the selector refuses divergent development pins", async (t) => {
 	const root = await fixture(t);

@@ -1,9 +1,9 @@
 # Tools
 
-Chappie targets native Oh My Pi (OMP) 18.4.8+ and MCP 2.0 (`2026-07-28`).
+Chappie targets native Oh My Pi (OMP) and MCP 2.0 (`2026-07-28`).
 Legacy MCP handshakes and the standalone Pi host are not supported.
-The supported peer minimum remains 18.4.8 within 18.x; the current development
-and CI verification baseline is 18.5.0. These are separate support and test policies.
+The supported OMP peer ranges are `^18.4.8` and `^19.4.1`; development and CI
+verify against OMP 19.4.1.
 
 | Tool | Purpose |
 |---|---|
@@ -175,7 +175,17 @@ The current ChatGPT conversation is the planner. `turn_end` returns one native b
 
 For a request to finish all work, keep the approved scope and acceptance conditions in the configured tracker/checkpoint. After every result: recover any `resultId` pages, handle model obligations or failures, inspect the remaining scoped work when needed, and issue the next authorized native call in the same Chat. Use interim commentary instead of a premature final answer. Stop at verified completion, an explicit stop/redirection, denied approval, or a genuine blocker; preserve the checkpoint when the host or an external dependency prevents continuation. Never expand one requested task to unrelated repository issues or shared-session TODOs.
 
-`init`, selected tool inspection and native results may include a `work` observation with `source: "omp_todo"`, `scope: "session"`, `observedAt`, a state and counts. OMP's canonical branch reader is authoritative; Chappie does not cache, mutate or duplicate its task board. States are `actionable` (pending/in-progress), `blocked`, `settled`, `untracked`, or `unknown`. Settled includes abandoned items and does not certify tests, acceptance or user-scope completion. Retrieve the current native TODO for titles/details. A retained/replayed observation is historical, not a live tracker query.
+`init`, selected tool inspection and native results may include a `work`
+observation with `source: "omp_todo"`, `scope: "session"`, `observedAt`, a state
+and counts. OMP's canonical branch reader is authoritative; Chappie does not
+cache, mutate or duplicate its task board. States are `actionable`
+(pending/in-progress), `blocked`, `settled`, `untracked`, or `unknown`. OMP 19
+reads historical `blocked` TODO items as pending, so a board with only those
+remaining items is now `actionable`. Older OMP versions can still report
+`blocked`; retained observations may also carry that state. Settled includes
+abandoned items and does not certify tests, acceptance or user-scope completion.
+Retrieve the current native TODO for titles/details. A retained/replayed
+observation is historical, not a live tracker query.
 
 Execution/progress results include `continuation: { scope, userGoal: "not_evaluated", nextAction }`. Cues distinguish answering a model request, inspecting an operation/failure, reconciling uncertain or cancelled work, continuing requested work, reviewing blockers and verifying the requested scope. They are observations and controller guidance, not executable commands or authorization. No server response can force ChatGPT to issue its next tool call, intercept its final answer, or wake an ended ordinary Chat.
 
@@ -203,7 +213,7 @@ Before first native use, obtain missing definitions with `tools({ names: [...] }
 
 Skills guide workflows; native definitions govern execution. Reuse a full definition while the target session and native toolset remain unchanged. Refresh after changing sessions/toolsets or after an unavailable/schema error. Definitions are read from the current session on every discovery request; there is no broker-side native schema cache. Never infer arguments from the shortlist, guess old aliases, or switch to a broader tool solely to bypass validation or approval.
 
-OMP 18.5.0 displays reports such as `/tools`, `/jobs`, `/context` and selected
+OMP can display reports such as `/tools`, `/jobs`, `/context` and selected
 `/mcp` views outside the transcript. Do not assume that invoking a report makes
 its contents recoverable through `history`. Use Chappie's `tools` discovery for
 live definitions and the host's discovered native facilities for current job state.

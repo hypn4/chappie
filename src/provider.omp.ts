@@ -3,6 +3,7 @@ import type {
 	ExtensionContext as OmpExtensionContext,
 	ProviderConfig as OmpProviderConfig,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import { Snowflake } from "@oh-my-pi/pi-utils";
 import type { ModelRequest } from "./ipc.ts";
 import { getOmpPrimarySessionId } from "./omp-primary-context.ts";
 import { createChappieStream, type ProviderOutput } from "./provider-core.ts";
@@ -58,6 +59,16 @@ function isRouted(value: unknown): value is RoutedRequest {
 
 type OmpStreamSimple = NonNullable<OmpProviderConfig["streamSimple"]>;
 
+function isOmpSideRequest(sessionId: string): boolean {
+	// OMP's handoff gets its own stream ID but shares the primary context and
+	// onPayload. The prefix can be a rotated ID, not the persistent owner.
+	const separator = ":side:";
+	const index = sessionId.lastIndexOf(separator);
+	return (
+		index > 0 && Snowflake.valid(sessionId.slice(index + separator.length))
+	);
+}
+
 // This dispatcher must not close over an extension's LocalSession: OMP's
 // custom API registration is process-wide, but onPayload belongs to the caller.
 const streamSimple: OmpStreamSimple = (model, context, options) => {
@@ -71,6 +82,9 @@ const streamSimple: OmpStreamSimple = (model, context, options) => {
 		const generation: ModelRequest | undefined = options.codexCompaction
 			? { kind: "compaction", input: context }
 			: undefined;
+		if (!generation && isOmpSideRequest(providerSessionId)) {
+			throw new Error("Chappie does not serve auxiliary OMP side requests.");
+		}
 		const sessionId = getOmpPrimarySessionId(context);
 		if (!generation && !sessionId) {
 			throw new Error(

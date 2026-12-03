@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { readOmpVerificationVersion } from "./omp-version.mjs";
 import { releaseMetadata } from "./release-metadata.mjs";
 
 const checkout = fileURLToPath(new URL("../", import.meta.url));
@@ -224,6 +225,11 @@ async function main() {
 			const ompRoot = join(consumer, "node_modules/@oh-my-pi/pi-coding-agent");
 			const ompPackage = JSON.parse(
 				await readFile(join(ompRoot, "package.json"), "utf8"),
+			);
+			assert.equal(
+				ompPackage.version,
+				await readOmpVerificationVersion(checkout),
+				"Installed consumer OMP version does not match the verification baseline",
 			);
 			assert.equal(
 				typeof ompPackage.bin?.omp,

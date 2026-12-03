@@ -15,14 +15,19 @@ export async function readOmpVerificationVersion(root) {
 	const version = pkg.devDependencies?.["@oh-my-pi/pi-coding-agent"];
 	assert.ok(
 		typeof version === "string" &&
-			/^18\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version),
-		"Development dependencies must select an exact stable OMP version in the supported 18.x line",
+			/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(version),
+		"Development dependencies must select an exact stable OMP version",
 	);
 	for (const name of packages) {
 		assert.equal(
 			pkg.devDependencies[name],
 			version,
 			`${name} must use the same OMP verification version`,
+		);
+		const range = pkg.peerDependencies?.[name];
+		assert.ok(
+			typeof range === "string" && Bun.semver.satisfies(version, range),
+			`${name} OMP verification version must satisfy its supported peer range`,
 		);
 		const installed = JSON.parse(
 			await readFile(join(root, "node_modules", name, "package.json"), "utf8"),

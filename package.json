@@ -4,9 +4,9 @@
 	"description": "ChatGPT MCP 2.0 bridge for native Oh My Pi sessions",
 	"devDependencies": {
 		"@biomejs/biome": "2.5.15",
-		"@oh-my-pi/pi-ai": "18.5.0",
-		"@oh-my-pi/pi-coding-agent": "18.5.0",
-		"@oh-my-pi/pi-utils": "18.5.0",
+		"@oh-my-pi/pi-ai": "19.4.1",
+		"@oh-my-pi/pi-coding-agent": "19.4.1",
+		"@oh-my-pi/pi-utils": "19.4.1",
 		"@types/node": "26.6.3",
 		"typescript": "7.0.2"
 	},
@@ -28,17 +28,17 @@
 	],
 	"author": "zetaloop",
 	"license": "MIT",
-	"packageManager": "bun@1.4.2",
+	"packageManager": "bun@1.4.5",
 	"type": "module",
 	"peerDependencies": {
-		"@oh-my-pi/pi-ai": "^18.4.8",
-		"@oh-my-pi/pi-coding-agent": "^18.4.8",
-		"@oh-my-pi/pi-utils": "^18.4.8"
+		"@oh-my-pi/pi-ai": "^18.4.8 || ^19.4.1",
+		"@oh-my-pi/pi-coding-agent": "^18.4.8 || ^19.4.1",
+		"@oh-my-pi/pi-utils": "^18.4.8 || ^19.4.1"
 	},
 	"dependencies": {
-		"@modelcontextprotocol/server": "2.2.0",
+		"@modelcontextprotocol/server": "2.3.0",
 		"mime": "4.1.0",
-		"zod": "4.6.5"
+		"zod": "4.6.6"
 	},
 	"files": [
 		"src",
@@ -72,14 +72,9 @@
 			"url": "https://github.com/hypn4"
 		}
 	],
-	"trustedDependencies": [
-		"@google/genai",
-		"esbuild",
-		"onnxruntime-node",
-		"protobufjs"
-	],
+	"trustedDependencies": [],
 	"engines": {
-		"bun": ">=1.4.2"
+		"bun": ">=1.4.4"
 	},
 	"peerDependenciesMeta": {
 		"@oh-my-pi/pi-ai": {

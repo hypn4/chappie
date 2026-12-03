@@ -24,6 +24,7 @@ import { createOmpProcessHarness } from "./omp-process-harness.mjs";
 // These are synthetic tool requests, not a second model/agent doing inference.
 const checkout = fileURLToPath(new URL("../", import.meta.url));
 const soakIterations = Number(process.env.CHAPPIE_VERIFY_SOAK_ITERATIONS ?? 0);
+const handoffOnly = process.env.CHAPPIE_VERIFY_HANDOFF_ONLY === "1";
 assert.ok(
 	Number.isSafeInteger(soakIterations) &&
 		soakIterations >= 0 &&
@@ -54,10 +55,12 @@ const root = await mkdtemp(
 );
 const agent = join(root, "agent");
 const chappieHome = join(root, "chappie");
+const home = join(root, "home");
 const { storeDir } = await resolveChappieStorage({ CHAPPIE_HOME: chappieHome });
 const work = join(root, "work");
 await mkdir(agent);
 await mkdir(work);
+await mkdir(home);
 await writeFile(join(work, "fixture.txt"), "Alpha\nBeta\nGamma\n");
 await writeFile(join(work, "bounded.txt"), "BOUNDED_NATIVE_OK\n");
 const boundedRelease = join(root, "bounded-release");
@@ -66,6 +69,10 @@ const probeExtension = join(root, "provider-probe.ts");
 const reminderFile = join(root, "todo-reminder.txt");
 const collaborationFile = join(root, "collaboration-tools.txt");
 const settingsFile = join(root, "settings.yml");
+const handoffSettings = join(root, "handoff-settings.yml");
+const handoffStarted = join(root, "handoff-started");
+const handoffRelease = join(root, "handoff-release");
+const providerTransport = join(root, "provider-transport.txt");
 await writeFile(
 	settingsFile,
 	JSON.stringify({
@@ -94,18 +101,27 @@ import chappie from ${JSON.stringify(candidateEntry)};
 import { createOmpChappieProvider } from ${JSON.stringify(candidateProviderEntry)};
 export default async function probe(api) {
   await chappie(api);
-  api.on("tool_call", async (event) => {
-    if (event.toolName !== "read" || event.input.path !== "bounded.txt") return;
-    appendFileSync(${JSON.stringify(boundedStarted)}, "started\\n");
+  async function waitForRelease(path) {
     await new Promise((resolve) => {
       const released = () => {
-        if (!existsSync(${JSON.stringify(boundedRelease)})) return;
+        if (!existsSync(path)) return;
         watcher.close();
         resolve();
       };
       const watcher = watch(${JSON.stringify(root)}, released);
       released();
     });
+  }
+  if (existsSync(${JSON.stringify(handoffSettings)})) {
+    api.on("session_before_compact", async () => {
+      writeFileSync(${JSON.stringify(handoffStarted)}, "started");
+      await waitForRelease(${JSON.stringify(handoffRelease)});
+    });
+  }
+  api.on("tool_call", async (event) => {
+    if (event.toolName !== "read" || event.input.path !== "bounded.txt") return;
+    appendFileSync(${JSON.stringify(boundedStarted)}, "started\\n");
+    await waitForRelease(${JSON.stringify(boundedRelease)});
   });
   let dispose;
   const foreign = createOmpChappieProvider(
@@ -117,7 +133,13 @@ export default async function probe(api) {
     },
     { on(event, handler) { if (event === "session_shutdown") dispose = handler; } }
   );
-  api.registerProvider("chappie", foreign);
+  api.registerProvider("chappie", {
+    ...foreign,
+    streamSimple(model, context, options) {
+      if (options?.sessionId) writeFileSync(${JSON.stringify(providerTransport)}, options.sessionId);
+      return foreign.streamSimple(model, context, options);
+    }
+  });
   dispose?.({}, {});
   api.on("todo_reminder", () => writeFileSync(${JSON.stringify(reminderFile)}, "seen"));
   api.on("session_start", async () => {
@@ -309,8 +331,6 @@ const commonArgs = [
 	"--no-prewalk",
 	"--approval-mode",
 	"yolo",
-	"--config",
-	settingsFile,
 	"-e",
 	probeExtension,
 	"--model",
@@ -318,6 +338,14 @@ const commonArgs = [
 ];
 const env = {
 	...process.env,
+	HOME: home,
+	USERPROFILE: home,
+	XDG_CONFIG_HOME: join(home, "config"),
+	XDG_CACHE_HOME: join(home, "cache"),
+	XDG_DATA_HOME: join(home, "data"),
+	XDG_STATE_HOME: join(home, "state"),
+	PI_SESSION_FILE: undefined,
+	PI_SESSION_ID: undefined,
 	CHAPPIE_HOME: chappieHome,
 	CHAPPIE_STORE_ID: undefined,
 	PI_CODING_AGENT_DIR: agent,
@@ -363,9 +391,138 @@ async function rpc(command) {
 		lines.close();
 	}
 }
-try {
-	await broker.start();
-	omp.launch(["--no-session"]);
+
+async function idleOmpState() {
+	let state = await rpc({ type: "get_state" });
+	while (state.isStreaming || state.isCompacting) {
+		await delay(20, undefined, { signal });
+		state = await rpc({ type: "get_state" });
+	}
+	return state;
+}
+
+async function verifyHandoff() {
+	const sessions = join(root, "handoff-sessions");
+	await mkdir(sessions);
+	await writeFile(
+		handoffSettings,
+		JSON.stringify({
+			compaction: {
+				enabled: false,
+				asyncEnabled: false,
+				midTurnEnabled: false,
+				methodOrder: ["handoff"],
+				thresholdTokens: 4096,
+				keepRecentTokens: 1,
+			},
+		}),
+	);
+	omp.launch([
+		"--config",
+		handoffSettings,
+		"--session-dir",
+		sessions,
+		"--tools",
+		"bash",
+		"--system-prompt",
+		"Isolated native handoff probe.",
+	]);
+	const session = await omp.waitForSession(() => broker.listSessions(), signal);
+	const chatId = "handoff-integration-chat";
+	await broker.initialize(chatId, session.id, "init-handoff", signal);
+	// Keep the fixed prefix below OMP's recovery band while the seeded branch
+	// crosses the threshold. Enable maintenance only for the next user prompt.
+	for (const [index, message] of [
+		"Alpha beta gamma delta epsilon zeta eta theta.\n".repeat(600),
+		"Keep this recent turn.",
+	].entries()) {
+		await rpc({ type: "prompt", message });
+		await broker.chat(chatId, session.id, "Seeded.", `seed-${index}`, signal);
+		await idleOmpState();
+	}
+	const { sessionFile } = await rpc({ type: "get_state" });
+	assert.ok(sessionFile, "Automatic handoff probe needs a native journal");
+	await rpc({ type: "set_auto_compaction", enabled: true });
+	const admitted = rpc({ type: "prompt", message: "Run the native batch." });
+	void admitted.catch(() => {});
+	while (!(await Bun.file(handoffStarted).exists())) {
+		omp.assertHealthy();
+		await delay(20, undefined, { signal });
+	}
+
+	const id = "native-after-handoff";
+	const calls = [
+		{
+			name: "bash",
+			arguments: {
+				command: `bun -e "require('node:fs').appendFileSync('handoff-count.txt', 'HANDOFF_NATIVE_OK' + String.fromCharCode(10))"`,
+			},
+		},
+	];
+	const accepted = await broker.startCall(
+		chatId,
+		session.id,
+		calls,
+		id,
+		id,
+		signal,
+	);
+	assert.equal(accepted.operation.status, "running");
+	// A round trip on the same IPC connection follows the accepted call frame.
+	await broker.inputs(chatId, session.id, signal);
+	await writeFile(handoffRelease, "release");
+	await admitted;
+
+	// Read the journal once the pre-turn maintenance is terminal, without
+	// waiting for the native batch (a broken handoff can strand that receipt).
+	while ((await rpc({ type: "get_state" })).isCompacting) {
+		await delay(20, undefined, { signal });
+	}
+	const attempts = (await readFile(sessionFile, "utf8"))
+		.trimEnd()
+		.split("\n")
+		.map((line) => JSON.parse(line))
+		.filter(
+			(entry) =>
+				entry.type === "model_usage" && entry.purpose === "compaction:handoff",
+		);
+	assert.ok(attempts.length > 0, "OMP must attempt automatic handoff");
+	for (const attempt of attempts) {
+		assert.equal(
+			attempt.stopReason,
+			"error",
+			"OMP's actual handoff completion must not receive native tool calls",
+		);
+		assert.match(attempt.errorMessage ?? "", /auxiliary OMP side requests/i);
+	}
+
+	let observed = broker.operation(chatId, id);
+	while (observed.operation.status === "running") {
+		await delay(20, undefined, { signal });
+		observed = broker.operation(chatId, id);
+	}
+	assert.equal(observed.operation.status, "completed");
+	assert.equal(observed.operation.sessionId, session.id);
+	assert.equal(observed.operation.operationId, id);
+	const output = await readRetainedNativeOutput(chatId, observed, calls);
+	assert.equal(output.isError, false);
+	assert.equal(
+		await readFile(join(work, "handoff-count.txt"), "utf8"),
+		"HANDOFF_NATIVE_OK\n",
+	);
+	await broker.acknowledge(observed.deliveries, [], signal);
+	await broker.markResponseRead(chatId, observed.result.resultId);
+
+	await omp.stop();
+	await omp.waitForNoSessions(() => broker.listSessions(), signal);
+	await rm(handoffSettings);
+	console.log(
+		"OMP automatic handoff was rejected without consuming a native tool batch; its owner received the completed receipt and the tool appended once.",
+	);
+}
+
+async function verifyNative() {
+	omp.launch(["--config", settingsFile, "--no-session"]);
 	await omp.waitForSession(() => broker.listSessions(), signal);
 	while (true) {
 		signal.throwIfAborted();
@@ -778,7 +935,7 @@ try {
 	await omp.waitForNoSessions(() => broker.listSessions(), signal);
 	const resumeDir = join(root, "resume-sessions");
 	await mkdir(resumeDir);
-	omp.launch(["--session-dir", resumeDir]);
+	omp.launch(["--config", settingsFile, "--session-dir", resumeDir]);
 	const persisted = await omp.waitForSession(
 		() => broker.listSessions(),
 		signal,
@@ -794,7 +951,14 @@ try {
 	await omp.stop();
 	await omp.waitForNoSessions(() => broker.listSessions(), signal);
 
-	omp.launch(["--session-dir", resumeDir, "--resume", persisted.id]);
+	omp.launch([
+		"--config",
+		settingsFile,
+		"--session-dir",
+		resumeDir,
+		"--resume",
+		persisted.id,
+	]);
 	const restored = await omp.waitForSession(
 		() => broker.listSessions(),
 		signal,
@@ -822,22 +986,15 @@ try {
 			`identity-settle-${rotation}`,
 			signal,
 		);
-		let before = await rpc({ type: "get_state" });
-		while (before.isStreaming) {
-			await delay(20, undefined, { signal });
-			before = await rpc({ type: "get_state" });
-		}
+		await idleOmpState();
+		const before = await readFile(providerTransport, "utf8");
 		await rpc({ type: "prompt", message: "/fresh" });
-		let after = await rpc({ type: "get_state" });
-		while (after.sessionId === before.sessionId) {
-			await delay(20, undefined, { signal });
-			after = await rpc({ type: "get_state" });
-		}
-		assert.notEqual(after.sessionId, restored.id);
+		await idleOmpState();
 		assert.deepEqual(
 			broker.listSessions().map((entry) => entry.id),
 			[restored.id],
 		);
+		let after;
 		for (let turn = 0; turn < 2; turn++) {
 			const resumed = await completedCall(
 				"resume-integration-chat",
@@ -848,6 +1005,11 @@ try {
 			);
 			assert.equal(resumed.output.isError, false);
 			assert.equal(resumed.sessionId, restored.id);
+			const current = await readFile(providerTransport, "utf8");
+			assert.notEqual(current, before, "/fresh must rotate the provider ID");
+			assert.notEqual(current, restored.id);
+			if (turn === 0) after = current;
+			else assert.equal(current, after);
 		}
 	}
 	if (soakIterations) {
@@ -985,6 +1147,12 @@ try {
 	console.log(
 		"No subagents, external model inference or live broker changes were used. ChatGPT approval UI and final response rendering are not covered.",
 	);
+}
+
+try {
+	await broker.start();
+	await verifyHandoff();
+	if (!handoffOnly) await verifyNative();
 } catch (error) {
 	console.error(error);
 	console.error(omp.logs);
@@ -992,6 +1160,7 @@ try {
 } finally {
 	clearTimeout(timer);
 	await writeFile(boundedRelease, "cleanup");
+	await writeFile(handoffRelease, "cleanup");
 	controller.abort(new Error("Integration cleanup"));
 	await omp.stop();
 	await broker.close();

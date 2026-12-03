@@ -102,7 +102,6 @@ test("malformed optional native TODO data is unknown rather than a failed batch 
 for (const [status, state, counter] of [
 	["pending", "actionable", "pending"],
 	["in_progress", "actionable", "inProgress"],
-	["blocked", "blocked", "blocked"],
 	["completed", "settled", "completed"],
 	["abandoned", "settled", "abandoned"],
 ] as const) {

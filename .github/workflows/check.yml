@@ -106,8 +106,7 @@ jobs:
           consumer="${{ runner.temp }}/chappie-consumer"
           bun scripts/verify-package.mjs package.tgz --prepare "$consumer"
           cd "$consumer"
-          bun add --ignore-scripts "${{ github.workspace }}/package.tgz"
-          bun add --ignore-scripts "@oh-my-pi/pi-coding-agent@$OMP_VERSION"
+          bun add --ignore-scripts --exact "${{ github.workspace }}/package.tgz" "@oh-my-pi/pi-coding-agent@$OMP_VERSION"
           cd "${{ github.workspace }}"
           bun scripts/verify-package.mjs package.tgz --installed "$consumer" --omp
           CHAPPIE_VERIFY_CALL_WAIT_MS=1 bun scripts/verify-package.mjs package.tgz --installed "$consumer" --omp

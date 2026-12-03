@@ -115,7 +115,9 @@ test("progress cannot end or cancel a running native batch", async (t) => {
 
 test("native TODO observations survive a batch return without claiming the user's goal is complete", async (t) => {
 	const f = await sessionFixture(t);
-	let branch = [todoEntry(["completed", "in_progress", "pending", "blocked"])];
+	let branch = [
+		todoEntry(["completed", "in_progress", "pending", "abandoned"]),
+	];
 	t.mock.method(f.current.sessionManager, "getBranch", () => branch);
 	const initial = await f.broker.initialize(
 		"test-chat",
@@ -127,9 +129,9 @@ test("native TODO observations survive a batch return without claiming the user'
 	assert.deepEqual(initial.work?.counts, {
 		pending: 1,
 		inProgress: 1,
-		blocked: 1,
+		blocked: 0,
 		completed: 1,
-		abandoned: 0,
+		abandoned: 1,
 	});
 	const queued = await f.queue("first-step");
 	const first = await f.dispatch();
@@ -361,13 +363,17 @@ test("public MCP can continue two scoped batches around a default progress repor
 	);
 	const first = await f.dispatch();
 	await until(() => first.closed);
-	branch = [todoEntry(["completed", "in_progress"])];
+	// A pre-19 TODO snapshot can contain blocked as its only remaining work.
+	branch = [todoEntry(["blocked"])];
 	await f.complete(first);
 	const firstResult = resultOf(await firstCall);
 	const firstHeader = JSON.parse(
 		(firstResult.structuredContent as { text: string }).text.split("\n")[0] ??
 			"",
 	);
+	assert.equal(firstHeader.work.state, "actionable");
+	assert.equal(firstHeader.work.counts.pending, 1);
+	assert.equal(firstHeader.work.counts.blocked, 0);
 	assert.equal(firstHeader.continuation.nextAction, "continue_requested_work");
 	const progress = resultOf(
 		await client.call(
